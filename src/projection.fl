@@ -1,0 +1,106 @@
+; session-audit/src/projection.fl — event stream → analytics state
+; Event 배열을 받아서 session/task/git 통계 계산
+
+(load "src/collect.fl")
+
+; ── Session Summary ──────────────────────────
+(defn session-summary [events]
+  "세션 전체 통계: duration, task_count, commits, memory_changes"
+  (let [session_evs (filter (fn [e] (= (get e "type") "session-start")) events)
+        task_evs (filter (fn [e] (= (get e "type") "task-claim")) events)
+        git_evs (filter (fn [e] (= (get e "type") "git-commit")) events)
+        memory_evs (filter (fn [e] (= (get e "type") "memory-write")) events)
+
+        first_ts (if (> (length events) 0) (get (first events) "ts") 0)
+        last_ts (if (> (length events) 0) (get (last events) "ts") 0)
+        duration_ms (- last_ts first_ts)]
+    {
+      "duration_ms" duration_ms
+      "task_count" (length task_evs)
+      "commits" (length git_evs)
+      "memory_changes" (length memory_evs)
+      "total_events" (length events)
+    }))
+
+; ── Task Timeline ────────────────────────────
+(defn task-timeline [events task-id]
+  "특정 task의 timeline: claim → log entries → done"
+  (let [task-evs (filter
+          (fn [e] (= (get (get e "payload") "task_id") task-id))
+          events)
+        claim-ev (if (> (length task-evs) 0) (first task-evs) nil)
+        log-evs (filter (fn [e] (= (get e "type") "task-log")) task-evs)
+        done-ev (if (> (length task-evs) 0) (last task-evs) nil)]
+    {
+      "task_id" task-id
+      "claimed_at" (if (nil? claim-ev) nil (get claim-ev "ts"))
+      "log_count" (length log-evs)
+      "done_at" (if (nil? done-ev) nil (get done-ev "ts"))
+      "title" (if (nil? claim-ev) nil (get (get claim-ev "payload") "title"))
+    }))
+
+(defn all-task-timelines [events]
+  "모든 task의 timeline 계산"
+  (let [task-evs (filter (fn [e] (= (get e "type") "task-claim")) events)
+        task-ids (map (fn [e] (get (get e "payload") "task_id")) task-evs)
+        unique-ids (distinct task-ids)]
+    (map (fn [id] (task-timeline events id)) unique-ids)))
+
+; ── Git Summary ──────────────────────────────
+(defn git-summary [events]
+  "프로젝트별 커밋 통계"
+  (let [git-evs (filter (fn [e] (= (get e "type") "git-commit")) events)
+        by-project (reduce
+          (fn [acc ev]
+            (let [proj (get (get ev "payload") "project")
+                  count (+ (or (get acc proj) 0) 1)]
+              (assoc acc proj count)))
+          {}
+          git-evs)]
+    {
+      "projects" by-project
+      "total_commits" (length git-evs)
+    }))
+
+; ── Memory Delta ─────────────────────────────
+(defn memory-delta [events]
+  "메모리 파일 변화 추적"
+  (filter (fn [e] (= (get e "type") "memory-write")) events))
+
+; ── Full Projection ──────────────────────────
+(defn project-all [events]
+  "모든 projection 통합"
+  {
+    "session_summary" (session-summary events)
+    "task_timelines" (all-task-timelines events)
+    "git_summary" (git-summary events)
+    "memory_delta" (memory-delta events)
+  })
+
+; ── Main (test) ──────────────────────────────
+(defn main []
+  (do
+    (println "=== session-audit v0.1-B projection ===")
+    (let [evs (read-all-events)
+          proj (project-all evs)]
+      (println "\n📊 SESSION SUMMARY:")
+      (let [s (get proj "session_summary")]
+        (println (str "  Duration: " (get s "duration_ms") "ms"))
+        (println (str "  Tasks: " (get s "task_count")))
+        (println (str "  Commits: " (get s "commits")))
+        (println (str "  Memory changes: " (get s "memory_changes"))))
+
+      (println "\n📋 TASK TIMELINES:")
+      (let [timelines (get proj "task_timelines")]
+        (doseq [t timelines]
+          (println (str "  " (get t "task_id") ": " (get t "title")))))
+
+      (println "\n🔗 GIT SUMMARY:")
+      (let [g (get proj "git_summary")
+            projs (get g "projects")
+            proj-list (keys projs)]
+        (doseq [p proj-list]
+          (println (str "  " p ": " (get projs p) " commits")))
+        (println (str "  Total: " (get g "total_commits") " commits"))))))
+
+(main)

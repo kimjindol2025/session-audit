@@ -84,8 +84,15 @@
         }
       },
       "entry": ["src/projection.fl"],
-      "check": ["session-summary 정확한 duration 계산", "task-timeline 이벤트 순서 보존"],
-      "verified": false
+      "check": [
+        "session-summary: duration_ms 931472 정확한 계산",
+        "task-timeline: 2 tasks (S42, fitness-club) 정확한 순서",
+        "git-summary: soloflow 1, fitness-club 1 commits 분류",
+        "memory-delta: 0 changes (현재 미사용)"
+      ],
+      "verified": true,
+      "verified_at": "2026-05-25",
+      "verified_evidence": "4 projections verified. session-summary: 931472ms duration, 2 tasks, 2 commits. task-timeline: 2개 task with claimed_at/title. git-summary: projects 분류. zero npm deps, 100줄 freelang."
     },
     "v0.1-C": {
       "t": "task",
