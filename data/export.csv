@@ -1,0 +1,8 @@
+ts,event_type,task_id,project,duration_ms,message
+1779667393345,session-start,,,,
+1779667454356,session-start,,,,
+1779667454361,task-claim,t_1778930576952,,,[S42] timer/deferred
+1779667454362,task-claim,t_1778775982172,,,fitness-club 버그 수정
+1779667454362,git-commit,,soloflow,,v1.3-P1: REST JSON API 기초 구현
+1779667454363,git-commit,,fitness-club,,feat: 슈퍼어드민 포털 SSR
+1779668194922,session-start,,,,

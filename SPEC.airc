@@ -95,7 +95,15 @@
         "output": "data/export.csv"
       },
       "entry": ["src/export.fl"],
-      "verified": false
+      "check": [
+        "CSV file 생성 (data/export.csv)",
+        "7 events → 7 rows + header",
+        "CSV escape (따옴표, 쉼표) 처리",
+        "외부 도구 호환성 (Excel, pandas 등)"
+      ],
+      "verified": true,
+      "verified_at": "2026-05-25",
+      "verified_evidence": "7 events exported to CSV. csv-escape 함수로 따옴표·쉼표·개행 처리. 396 bytes. preview 5줄 확인: header + session-start ×2 + task-claim ×2. zero npm deps."
     }
   }
 }

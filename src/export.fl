@@ -1,0 +1,62 @@
+; session-audit/src/export.fl — CSV export
+; event stream → analytics 평탄 데이터
+
+(load "src/collect.fl")
+
+; ── CSV helpers ──────────────────────────────
+(defn csv-escape [s]
+  "CSV 값 이스케이프 (따옴표 처리)"
+  (if (or (nil? s) (str-blank? s))
+    ""
+    (let [escaped (str-replace-all s "\"" "\"\"")]
+      (if (or (str-includes escaped ",") (str-includes escaped "\"") (str-includes escaped "\n"))
+        (str "\"" escaped "\"")
+        escaped))))
+
+(defn event->csv-row [ev]
+  "Event → CSV row (string)"
+  (let [ts (get ev "ts")
+        type (get ev "type")
+        payload (get ev "payload")
+        task-id (or (get payload "task_id") "")
+        project (or (get payload "project") "")
+        duration (or (get payload "files_changed") "")
+        message (or (get payload "message") (get payload "title") "")]
+    (str
+      ts ","
+      (csv-escape type) ","
+      (csv-escape task-id) ","
+      (csv-escape project) ","
+      (csv-escape duration) ","
+      (csv-escape message))))
+
+; ── Export ──────────────────────────────────
+(defn export-csv [output-path]
+  "Event stream을 CSV로 내보내기"
+  (let [evs (read-all-events)
+        header "ts,event_type,task_id,project,duration_ms,message"
+        rows (map (fn [ev] (event->csv-row ev)) evs)
+        csv-content (str header "\n" (str-join rows "\n") "\n")]
+    (file-write output-path csv-content)
+    {
+      "output" output-path
+      "events" (length evs)
+      "rows" (length rows)
+      "size_bytes" (length csv-content)
+    }))
+
+; ── Main (test) ──────────────────────────────
+(defn main []
+  (do
+    (println "=== session-audit v0.1-C export ===")
+    (let [result (export-csv "data/export.csv")]
+      (println (str "✅ CSV exported: " (json-stringify result)))
+      (println "")
+      (println "CSV preview (first 5 rows):")
+      (let [content (file-read "data/export.csv")
+            lines (str-lines content)
+            preview (take 5 lines)]
+        (doseq [line preview]
+          (println line))))))
+
+(main)
