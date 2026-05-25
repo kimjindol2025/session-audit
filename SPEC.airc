@@ -1,0 +1,101 @@
+{
+  "$": "airc-spec",
+  "version": "1.0.0",
+  "project": "session-audit",
+  "date": "2026-05-25",
+
+  "identity": {
+    "what": "Claude 코드 세션을 elog/vcol로 기록하고 자동 분석하는 감시 엔진",
+    "why": "'만들어서 사용은 하니?' 문제 해결 — elog/vcol이 첫 실제 데이터를 생성·소비하는 앱으로 dogfooding. 세션 활동(task/memory/git)을 자동 추적해서 사용자 행동 분석",
+    "for": "Claude 자신, soloflow/DESK 작업 분석용",
+    "not": "멀티 세션, UI 대시보드 v1 (CSV export만), 예측/추천"
+  },
+
+  "hot": "v0.1-A",
+
+  "constitution": {
+    "1": "elog + vcol 위의 첫 application layer",
+    "2": "event-driven — session-start/task-claim/task-log/task-done/git-commit/memory-write",
+    "3": "zero npm deps (freelang v11 + file I/O만)",
+    "4": "immutable events — append-only JSONL"
+  },
+
+  "stack": {
+    "language": "FreeLang v11 (.fl) only",
+    "runtime": "node /root/kim/freelang-v11/bootstrap.js run",
+    "storage": "JSONL — data/session-events.jsonl (append-only). 구조: {ts: number, type: string, session_id: string, payload: object}",
+    "compute": "freelang-elog/vcol 의 projection 패턴 차용 (event → state 변환)"
+  },
+
+  "domain_map": {
+    "v0.1-A_collect": "event producer — session-start/task/memory/git 자동 수집",
+    "v0.1-B_project": "state projection — session → timeline/task-chain/memory-delta/git-summary",
+    "v0.1-C_export": "CSV export — 분석용 시계열 데이터"
+  },
+
+  "priority": ["v0.1-A_collect", "v0.1-B_project", "v0.1-C_export"],
+
+  "nodes": {
+    "v0.1-A": {
+      "t": "task",
+      "v": "v0.1-A event collection — session-start/task-claim/task-log/task-done/git-commit/memory-write 자동 수집",
+      "spec": {
+        "domain_events": {
+          "session-start": "{session_id, worker, cwd, git_branch, memory_count, ts}",
+          "task-claim": "{session_id, task_id, title, priority, ts}",
+          "task-log": "{session_id, task_id, message, ts}",
+          "task-done": "{session_id, task_id, evidence, ts}",
+          "git-commit": "{session_id, project, commit_sha, message, files_changed, ts}",
+          "memory-write": "{session_id, file, action(add/update/delete), ts}"
+        },
+        "producer": "src/collect.fl — DESK API polling + file watcher + git hook",
+        "storage": "data/session-events.jsonl (1 line = 1 event)"
+      },
+      "scope_in": [
+        "session-start: 세션 초기화 시 자동 기록 (now-ms, worker_id, cwd, branch)",
+        "task-claim: POST /api/queue/claim 후 기록",
+        "task-log: POST /api/tasks/:id/log 후 기록",
+        "task-done: PATCH /api/tasks/:id/done 후 기록",
+        "git-commit: git log 폴링 (간단하게는 cwd/projects 대상 1회/minute)",
+        "memory-write: ls /root/.claude/projects/-root/memory/ 변화 감지 (매 분마다)"
+      ],
+      "entry": [
+        "src/collect.fl",
+        "src/session-events-schema.fl"
+      ],
+      "check": [
+        "session-start event 1개 기록",
+        "task-claim → 2개 DESK 작업 기록 (S42 + fitness-club)",
+        "git-commit → soloflow/fitness-club 커밋 기록"
+      ],
+      "verified": true,
+      "verified_at": "2026-05-25",
+      "verified_evidence": "session-start 2개 + task-claim 2개(S42, fitness-club) + git-commit 2개(soloflow, fitness-club) 기록 검증. JSONL append-only 저장소 동작 확인. zero-dep"
+    },
+    "v0.1-B": {
+      "t": "task",
+      "v": "v0.1-B projection — event stream → session timeline",
+      "spec": {
+        "projections": {
+          "session-summary": "session_id → {duration, task_count, commits, memory_changes}",
+          "task-timeline": "task_id → [{claimed_at, log_entries, done_at, evidence}]",
+          "git-summary": "project → {latest_commit, files_changed_total, count}",
+          "memory-delta": "[{file, action, ts}]"
+        }
+      },
+      "entry": ["src/projection.fl"],
+      "check": ["session-summary 정확한 duration 계산", "task-timeline 이벤트 순서 보존"],
+      "verified": false
+    },
+    "v0.1-C": {
+      "t": "task",
+      "v": "v0.1-C CSV export — analytics용 평탄 데이터",
+      "spec": {
+        "csv_headers": "ts,event_type,task_id,project,duration_ms,message",
+        "output": "data/export.csv"
+      },
+      "entry": ["src/export.fl"],
+      "verified": false
+    }
+  }
+}

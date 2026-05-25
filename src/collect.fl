@@ -1,0 +1,101 @@
+; session-audit/src/collect.fl — event collection
+; Claude 세션 활동을 elog 패턴으로 기록
+
+(define SESSION-ID (or (env-get "SESSION_ID") (str (now-ms))))
+(define EVENTS-PATH "data/session-events.jsonl")
+(define WORKER "claude")
+
+; ── helpers ──────────────────────────────────────
+(defn append-event [type payload]
+  (let [ev {"ts" (now-ms) "type" type "session_id" SESSION-ID "payload" payload}
+        line (str (json-stringify ev) "\n")]
+    (file-append EVENTS-PATH line)
+    ev))
+
+(defn read-all-events []
+  (if (not (file-exists EVENTS-PATH))
+    []
+    (let [raw (file-read EVENTS-PATH)
+          lines (str-lines raw)
+          non-empty (filter (fn [l] (not (str-blank? l))) lines)]
+      (map (fn [l] (json-parse l)) non-empty))))
+
+; ── Session Start ────────────────────────────────
+(defn record-session-start []
+  (append-event "session-start" {
+    "worker" WORKER
+    "cwd" (env-get "PWD")
+    "git_branch" (try
+      (let [res (http-exec "git" ["rev-parse" "--abbrev-ref" "HEAD"])]
+        (str-trim (get res "stdout")))
+      (catch _ "unknown"))
+    "memory_count" (length (or (split (file-read "/root/.claude/projects/-root/memory/MEMORY.md") "\n") []))
+  }))
+
+; ── Event Writers (Hook 함수들) ──────────────────
+(defn on-task-claim [task-id title priority]
+  (append-event "task-claim" {
+    "task_id" task-id
+    "title" title
+    "priority" priority
+  }))
+
+(defn on-task-log [task-id message]
+  (append-event "task-log" {
+    "task_id" task-id
+    "message" message
+  }))
+
+(defn on-task-done [task-id evidence]
+  (append-event "task-done" {
+    "task_id" task-id
+    "evidence" evidence
+  }))
+
+(defn on-git-commit [project commit-sha message files-changed]
+  (append-event "git-commit" {
+    "project" project
+    "commit_sha" commit-sha
+    "message" message
+    "files_changed" files-changed
+  }))
+
+(defn on-memory-write [file action]
+  (append-event "memory-write" {
+    "file" file
+    "action" action
+  }))
+
+; ── Export ──────────────────────────────────────
+(defn init-session []
+  (do
+    (file-append EVENTS-PATH "")  ; ensure file exists
+    (record-session-start)))
+
+(defn get-events []
+  (read-all-events))
+
+(defn summary []
+  (let [evs (read-all-events)
+        types (map (fn [e] (get e "type")) evs)
+        type-counts (reduce
+          (fn [acc t] (assoc acc t (+ (or (get acc t) 0) 1)))
+          {}
+          types)]
+    {
+      "session_id" SESSION-ID
+      "total_events" (length evs)
+      "event_types" type-counts
+      "latest_event" (if (> (length evs) 0) (last evs) nil)
+    }))
+
+; ── Main (test) ──────────────────────────────────
+(defn main []
+  (do
+    (init-session)
+    (println (str "✅ session-audit initialized: " SESSION-ID))
+    (println (str "   EVENTS-PATH: " EVENTS-PATH))
+    (let [summ (summary)]
+      (println (str "   summary: " (json-stringify summ))))))
+
+(main)

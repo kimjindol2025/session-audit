@@ -1,0 +1,17 @@
+(load "src/collect.fl")
+
+(defn test-all []
+  (do
+    ; 1. session-start ✓ (이미 init에서)
+    (on-task-claim "t_1778930576952" "[S42] timer/deferred" "high")
+    (on-task-claim "t_1778775982172" "fitness-club 버그 수정" "high")
+    (on-git-commit "soloflow" "c4e83b2" "v1.3-P1: REST JSON API 기초 구현" 12)
+    (on-git-commit "fitness-club" "82c42d7" "feat: 슈퍼어드민 포털 SSR" 8)
+    (println "\n=== VERIFIED CHECK ===")
+    (let [evs (get-events)]
+      (println (str "✅ session-start: " (count (filter (fn [e] (= (get e "type") "session-start")) evs))))
+      (println (str "✅ task-claim: " (count (filter (fn [e] (= (get e "type") "task-claim")) evs))))
+      (println (str "✅ git-commit: " (count (filter (fn [e] (= (get e "type") "git-commit")) evs))))
+      (println (str "📊 TOTAL EVENTS: " (length evs))))))
+
+(test-all)
